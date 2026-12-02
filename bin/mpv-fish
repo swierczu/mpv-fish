@@ -1,0 +1,6 @@
+#!/usr/bin/env fish
+# Standalone entry point: load the mpv-fish function and run it.
+set -l root (path dirname (path dirname (path resolve (status filename))))
+source $root/functions/mpv-fish.fish
+mpv-fish $argv
+exit $status
