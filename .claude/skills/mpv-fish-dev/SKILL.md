@@ -41,6 +41,25 @@ Verified with zellij 0.46.0, mpv 0.42.0, fish 4.9.3 and yt-dlp 2026.10.26 on mac
   gives its real path through symlinks. Use it to find files next to it.
 - `fish -n <file>` checks syntax without running the file.
 
+## Git
+
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/):
+  `<type>: <summary>`, e.g. `feat: ...`, `fix: ...`, `docs: ...`, `chore: ...`.
+- `git rebase -i` is not available in this environment. To reword the root commit
+  without it, keep its author and date, and rebase the branch onto a new root:
+
+  ```sh
+  old=$(git rev-list --max-parents=0 HEAD)
+  export GIT_AUTHOR_NAME="$(git log -1 --format=%an $old)" \
+         GIT_AUTHOR_EMAIL="$(git log -1 --format=%ae $old)" \
+         GIT_AUTHOR_DATE="$(git log -1 --format=%aI $old)"
+  new=$(printf 'chore: initial commit\n' | git commit-tree "$old^{tree}")
+  unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_AUTHOR_DATE
+  git rebase --onto "$new" "$old" main
+  ```
+
+  This changes every commit hash, so do it only before the branch is pushed.
+
 ## Testing
 
 - Test the Lua helper without zellij: put a fake `zellij` script that logs its
