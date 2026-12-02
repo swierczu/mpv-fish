@@ -1,69 +1,63 @@
 ---
 name: mpv-fish-dev
-description: Verified facts about the zellij CLI, mpv Lua scripts and fish for working on mpv-fish. Use when changing or debugging functions/mpv-fish.fish, bin/mpv-fish or lua/zellij-title.lua, or when scripting zellij panes and tabs from fish.
+description: How to change, test and commit the mpv-fish project (fish function + standalone script + mpv Lua helper that plays a URL's audio in a stacked zellij pane). Use it for any work in this repo, such as adding options, fixing pane, tab or title behaviour, editing functions/mpv-fish.fish, bin/mpv-fish or lua/zellij-title.lua, testing, or writing commits. Also use it when scripting zellij tabs and panes from fish or writing mpv Lua scripts, even if mpv-fish isn't named, because it records zellij 0.46 CLI behaviour that differs from its --help.
 ---
 
-# mpv-fish development notes
+# Working on mpv-fish
+
+`mpv-fish <URL>` switches to (or creates) the zellij tab `multimedia`, opens a pane
+named after the URL running `mpv --no-video`, and exits. When playback starts, an mpv
+Lua helper renames the pane to the media title. `DESIGN.md` is the specification:
+keep it in sync when behaviour changes.
+
+| Path | Role |
+|------|------|
+| `functions/mpv-fish.fish` | The `mpv-fish` function, which does all the work |
+| `bin/mpv-fish` | Standalone script that sources and calls the function |
+| `lua/zellij-title.lua` | mpv script that renames its own pane on `playback-restart` |
 
 Verified with zellij 0.46.0, mpv 0.42.0, fish 4.9.3 and yt-dlp 2026.10.26 on macOS.
+If installed versions differ, check `--help` and the behaviour before relying on the
+notes here.
 
-## zellij CLI
+## Things that already caused bugs
 
-- `zellij action go-to-tab-name --create <name>` switches to the tab, creating it if
-  needed. **It prints the tab ID every time, even for an existing tab**, although
-  `--help` says it prints only on creation. To know whether a tab already exists,
-  check first: `contains -- <name> (zellij action query-tab-names)`.
-- A newly created tab starts with a default shell pane. Use
-  `new-pane --in-place --close-replaced-pane` to replace it instead of stacking on it.
-- `zellij action new-pane --stacked --name <name> -- <cmd> <args...>` prints the new
-  pane ID (`terminal_<id>`).
-- `zellij action rename-pane --pane-id <id> <name>` renames a specific pane (a bare
-  number means a terminal pane). Without `--pane-id` it renames the *focused* pane,
-  which may not be the one you mean.
-- Every pane gets `$ZELLIJ_PANE_ID` (a bare number), so a process can rename its own
-  pane. `$ZELLIJ` is set inside a session.
-- `zellij action dump-layout` shows tabs, panes, names and stacks. Use it to check
-  results. `start_suspended true` on command panes in that output is just how the
-  layout is written out; the panes do run.
+- **`go-to-tab-name --create` prints the tab ID even for an existing tab.** Its
+  `--help` says otherwise. To know whether the tab existed, check
+  `zellij action query-tab-names` before switching. Relying on the output made a
+  second run replace the playing pane instead of stacking a new one.
+- **`rename-pane` without `--pane-id` renames the focused pane.** The user may have
+  moved focus by the time a title arrives. That's why the Lua helper renames its own
+  pane using `$ZELLIJ_PANE_ID`, rather than the fish script renaming the focused one.
+- **A new tab comes with a shell pane.** For a new tab, the function opens mpv with
+  `--in-place --close-replaced-pane`; for an existing tab it uses `--stacked`.
 
-## mpv
+Read `references/zellij.md` before changing tab or pane handling, and
+`references/mpv.md` before changing the Lua helper.
 
-- Load a Lua script for one run only: `mpv --script=<path> ...`.
-- `mp.register_event("playback-restart", fn)` fires when playback starts and again
-  after seeks, so skip repeated titles.
-- `mp.get_property("media-title")` gives the title resolved by yt-dlp.
-- Run external commands with `mp.command_native({name = "subprocess", args = {...},
-  playback_only = false})`.
+## Fish conventions
 
-## fish
+- Locate project files through symlinks with
+  `path dirname (path dirname (path resolve (status filename)))` at the top level of
+  the file. Both entry points are meant to be symlinked into
+  `~/.config/fish/functions` and `~/.local/bin`.
+- Test for the session with `set -q ZELLIJ`, since its value can be `0`.
+- Pass the URL after `--` to mpv so a URL starting with `-` isn't read as an option.
 
-- `path resolve (status filename)` at the top level of a sourced or autoloaded file
-  gives its real path through symlinks. Use it to find files next to it.
-- `fish -n <file>` checks syntax without running the file.
+## Checking a change
 
-## Git
+1. `fish -n functions/mpv-fish.fish && fish -n bin/mpv-fish` for syntax.
+2. `env -u ZELLIJ bin/mpv-fish` should print usage and exit 2, and
+   `env -u ZELLIJ bin/mpv-fish https://example.com` should exit 1.
+3. `.claude/skills/mpv-fish-dev/scripts/test-lua-helper.sh` tests the Lua helper
+   without zellij, using a fake `zellij` and a generated tone.
+4. An end-to-end run in the user's real zellij session moves their focus, creates or
+   changes the `multimedia` tab and plays audio. Ask before running one. Check the
+   result with `dump-layout` (see `references/zellij.md`), test both the new-tab and
+   the existing-tab paths, and return the user to their original tab afterwards.
 
-- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/):
-  `<type>: <summary>`, e.g. `feat: ...`, `fix: ...`, `docs: ...`, `chore: ...`.
-- `git rebase -i` is not available in this environment. To reword the root commit
-  without it, keep its author and date, and rebase the branch onto a new root:
+## Commits
 
-  ```sh
-  old=$(git rev-list --max-parents=0 HEAD)
-  export GIT_AUTHOR_NAME="$(git log -1 --format=%an $old)" \
-         GIT_AUTHOR_EMAIL="$(git log -1 --format=%ae $old)" \
-         GIT_AUTHOR_DATE="$(git log -1 --format=%aI $old)"
-  new=$(printf 'chore: initial commit\n' | git commit-tree "$old^{tree}")
-  unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_AUTHOR_DATE
-  git rebase --onto "$new" "$old" main
-  ```
-
-  This changes every commit hash, so do it only before the branch is pushed.
-
-## Testing
-
-- Test the Lua helper without zellij: put a fake `zellij` script that logs its
-  arguments first on `PATH`, then run
-  `ZELLIJ_PANE_ID=42 mpv --no-config --no-video --ao=null --length=1 --script=lua/zellij-title.lua --force-media-title="Test Title" av://lavfi:sine`.
-- An end-to-end test in a real session switches the user's focus, creates a
-  `multimedia` tab and plays audio. Ask the user before running one.
+Use Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:` ...). `main` is pushed
+to a public GitHub repo, so don't rewrite its history without asking. Details and the
+root-commit reword recipe are in `references/git.md`.
